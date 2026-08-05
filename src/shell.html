@@ -40,8 +40,8 @@
     -webkit-background-clip:text;background-clip:text;color:transparent;
     text-shadow:0 4px 0 rgba(0,0,0,.18); font-weight:800;
   }
-  #title .sub{opacity:.9;font-size:clamp(13px,2.4vw,17px);margin-bottom:14px}
-  .keys{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin:12px 0 16px;font-size:13px;opacity:.95;}
+  #title .sub{opacity:.9;font-size:clamp(12px,2.2vw,16px);margin-bottom:10px}
+  .keys{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin:8px 0 12px;font-size:12px;opacity:.95;}
   .keys div{display:flex;align-items:center;gap:6px}
   kbd{
     display:inline-block;background:#fff;color:#0b4a72;border-radius:8px;padding:3px 8px;
@@ -61,7 +61,7 @@
 
   .wallet{
     display:inline-block;background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.4);
-    border-radius:999px;padding:6px 16px;font-weight:800;color:#ffdf6b;font-size:17px;margin-bottom:10px;
+    border-radius:999px;padding:5px 14px;font-weight:800;color:#ffdf6b;font-size:16px;margin-bottom:8px;
   }
 
   /* ---------- HUD ---------- */
@@ -168,6 +168,38 @@
   .meter i.f{background:#5ef0c5}
   .hint{font-size:12px;opacity:.75;margin-top:2px}
 
+  /* ---------- Levels & racing ---------- */
+  .btn.race{background:linear-gradient(180deg,#b6ff9c,#57d93a);box-shadow:0 6px 0 #2f8a1c,0 12px 24px rgba(0,0,0,.35)}
+  .btn.race:active{box-shadow:0 2px 0 #2f8a1c,0 6px 14px rgba(0,0,0,.35)}
+  #rivalMark{
+    position:absolute;top:-3px;left:0;width:5px;height:14px;border-radius:3px;
+    background:#ff5f6d;box-shadow:0 0 0 2px rgba(255,255,255,.85);transform:translateX(-2px);
+  }
+  #progWrap{position:absolute;overflow:visible}
+  #gapChip{
+    position:absolute;left:50%;transform:translateX(-50%);
+    top:calc(74px + env(safe-area-inset-top));
+    background:rgba(6,40,66,.62);border:2px solid rgba(255,255,255,.55);border-radius:14px;
+    padding:4px 12px;font-weight:800;font-size:clamp(12px,2.3vw,16px);white-space:nowrap;
+    text-shadow:0 2px 3px rgba(0,0,0,.45);
+  }
+  #gapChip.ahead{color:#7dffb4}
+  #gapChip.behind{color:#ff9f9f}
+  .levelGrid{grid-template-columns:repeat(auto-fill,minmax(78px,1fr));max-height:44vh;overflow-y:auto;padding:2px}
+  .lvl{
+    background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.3);border-radius:16px;
+    padding:8px 4px;text-align:center;cursor:pointer;pointer-events:auto;
+  }
+  .lvl.done{border-color:#5ef0c5;background:rgba(94,240,197,.16)}
+  .lvl.next{border-color:#ffd23f;background:rgba(255,210,63,.2);box-shadow:0 0 0 3px rgba(255,210,63,.25)}
+  .lvl.locked{opacity:.45;cursor:default}
+  .lvl .n{font-size:20px;font-weight:800;line-height:1.1}
+  .lvl .st{font-size:10px;letter-spacing:1px;min-height:13px}
+  .verdict{font-size:clamp(20px,4.6vw,32px);font-weight:800;margin:2px 0 4px}
+  .verdict.win{color:#7dffb4}
+  .verdict.lose{color:#ff9f9f}
+  .stars{font-size:clamp(20px,4.5vw,30px);letter-spacing:4px;margin-bottom:6px}
+
   /* ---------- Daily gift ---------- */
   .btn.gift{background:linear-gradient(180deg,#ffb3e6,#ff6fc8);box-shadow:0 6px 0 #b33d87,0 12px 24px rgba(0,0,0,.35)}
   .btn.gift:active{box-shadow:0 2px 0 #b33d87,0 6px 14px rgba(0,0,0,.35)}
@@ -200,9 +232,11 @@
   <div id="hud">
     <div class="hudTop">
       <div class="chip" id="coinChip">🪙 <span id="coinCount">0</span></div>
+      <div class="chip hidden" id="raceChip">🏁 <span id="raceLevel">1</span> · <span id="raceTime">0.0</span>s</div>
       <div class="chip" id="scoreChip">⭐ <span id="scoreCount">0</span></div>
     </div>
-    <div id="progWrap"><div id="progFill"></div></div>
+    <div id="progWrap"><div id="progFill"></div><div id="rivalMark"></div></div>
+    <div id="gapChip" class="hidden">RIVAL</div>
     <div id="speedWrap">
       <div id="speedBar"><div id="speedFill"></div></div>
       <div id="speedLabel">SPEED</div>
@@ -227,11 +261,12 @@
         <div>📱 tap sides + buttons</div>
       </div>
       <div>
-        <button class="btn" id="playBtn">🏄 SLIDE!</button>
-        <button class="btn alt" id="shopBtn">🛒 Shop</button>
+        <button class="btn" id="playBtn">🏄 Free Ride</button>
+        <button class="btn race" id="levelsBtn">🏁 Levels</button>
       </div>
       <div>
-        <button class="btn gift" id="giftBtn">🎁 Daily Gift</button>
+        <button class="btn alt small" id="shopBtn">🛒 Shop</button>
+        <button class="btn gift small" id="giftBtn">🎁 Daily Gift</button>
         <button class="btn alt small" id="newSlideBtn">🎲 New Slide</button>
       </div>
       <div id="best"></div>
@@ -250,12 +285,25 @@
         <tr><td>🤸 Flips</td><td class="v" id="rFlips">0</td></tr>
         <tr><td>✨ Tricks</td><td class="v" id="rBonus">0</td></tr>
       </table>
+      <div id="raceResult" class="hidden">
+        <div class="verdict" id="verdict">YOU WIN!</div>
+        <div class="stars" id="stars"></div>
+        <table>
+          <tr><td>⏱️ Your time</td><td class="v" id="rYourTime">0.0s</td></tr>
+          <tr><td>👹 Rival time</td><td class="v" id="rRivalTime">0.0s</td></tr>
+        </table>
+      </div>
       <div id="tags"></div>
       <div class="earned" id="earned"></div>
-      <div style="margin-top:10px">
+      <div style="margin-top:10px" id="freeButtons">
         <button class="btn" id="againBtn">🔁 Ride Again</button>
         <button class="btn alt" id="shopBtn2">🛒 Shop</button>
         <button class="btn alt small" id="newSlideBtn2">🎲 New Slide</button>
+      </div>
+      <div style="margin-top:10px" class="hidden" id="levelButtons">
+        <button class="btn" id="nextLevelBtn">➡️ Next Level</button>
+        <button class="btn alt" id="retryLevelBtn">🔁 Retry</button>
+        <button class="btn alt small" id="levelsBackBtn">🏁 Levels</button>
       </div>
       <div id="best2"></div>
     </div>
@@ -275,6 +323,17 @@
       <div style="margin-top:12px">
         <button class="btn" id="shopCloseBtn">⬅ Back</button>
       </div>
+    </div>
+  </div>
+
+  <div class="center hidden" id="levels">
+    <div class="panel">
+      <h2>🏁 Level Race</h2>
+      <div class="sub">Beat the rival slider to the bottom of the flume.<br>Every level is a new slide, and every rival is faster.</div>
+      <div class="wallet">🏆 Best level: <span id="bestLevel">1</span></div>
+      <div class="grid levelGrid" id="levelGrid"></div>
+      <div class="hint">⭐ beat the rival &nbsp;·&nbsp; ⭐ land in the pool &nbsp;·&nbsp; ⭐ grab 70% of the coins</div>
+      <button class="btn" id="levelsBack">⬅ Back</button>
     </div>
   </div>
 

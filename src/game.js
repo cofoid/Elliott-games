@@ -45,16 +45,19 @@ function mulberry32(seed) {
 
 const TROUGH_R = 3.1;       // radius of the U-shaped chute
 const RIDE_R = TROUGH_R - 0.95;  // how far from the chute axis the rider sits
-const RIM = 1.92;           // |theta| of the chute rim, radians (~110 deg)
+const RIM = 1.85;           // |theta| of the chute rim, radians (~106 deg)
 const GRAV = 20;            // gravity, used for the ride and for flying
 const DRAG = 0.0020;        // quadratic drag along the slide
 const TUCK_DRAG = 0.0013;
 const RUB = 0.22;           // constant friction deceleration
 const PUSH = 0.9;           // the flume's own pumped water, always shoving you on
 const STEER_ACC = 7.5;      // steering authority, rad/s^2
-const SWAY_DAMP = 1.5;      // how quickly sideways sloshing settles
-const JUMP_V = 9.5;         // launch speed when you hop out of the chute
+const SWAY_DAMP = 1.35;     // how quickly sideways sloshing settles
+const JUMP_V = 20;          // launch speed when you hop out of the chute
+const JUMP_TUCK = 4.5;      // extra height for jumping out of a tuck
 const GROUND_Y = 0.9;       // below this while airborne counts as a crash
+const AIR_G = 1.5;          // jumps arc faster than true free-fall — snappier, easier to land
+const AIR_ASSIST = 15;      // how hard a jump curves back towards the flume
 const WATER_Y = 0;          // pool surface height
 
 /* ---------------------------------------------------------- save / shop -- */
@@ -82,7 +85,7 @@ const SPEED_PRICES = [120, 280, 520, 900, 1500];   // cost of each speed level
 const defaultSave = () => ({
   coins: 0, best: 0, skin: 'swimmer', floaty: 'ring', speed: 0,
   owned: ['skin:swimmer', 'floaty:ring'],
-  lastGift: '', streak: 0,
+  lastGift: '', streak: 0, level: 1, stars: {},
 });
 
 let save = defaultSave();
@@ -310,7 +313,7 @@ renderer.shadowMap.type = PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new Scene();
-scene.fog = new Fog(0xbfe6f7, 240, 950);
+scene.fog = new Fog(0xbfe6f7, 400, 1700);
 const camera = new PerspectiveCamera(64, innerWidth / innerHeight, 0.4, 3000);
 
 const sky = new Mesh(
@@ -371,39 +374,81 @@ scene.add(clouds);
 
 /* ------------------------------------------------------------ the course -- */
 
+const LIP_Y = 11;            // how high the end of the slide sits above the water
+const AVG_SLOPE = 0.115;     // drop per unit of length — keeps every course's pace the same
+
 /**
  * Builds the slide path. The sections give every run the same rhythm — plunge,
- * spiral, wiggle, spiral, rollers, kicker — while the seed varies the turns.
+ * spiral, wiggle, spiral, rollers, kicker — while the seed varies the turns and
+ * `opts` makes the whole thing bigger for later levels.
+ *
+ * Drops are weights, not heights: they are scaled at the end so a course of any
+ * length has the same average steepness (and so the tower grows with it).
  */
-function buildCourse(seed) {
+function buildCourse(seed, opts = {}) {
   const rnd = mulberry32(seed);
-  const pts = [];
-  let heading = rnd() * TAU;
-  let p = new Vector3(0, 76, 0);
-  pts.push(p.clone());
+  const bigSpiral = opts.bigSpiral || 0;    // extra spiral steps
+  const bigWave = opts.bigWave || 0;        // extra wiggle / roller steps
+  const plunges = opts.plunges || 1;        // number of extra mega drops
 
-  const step = (turn, drop, len) => {
-    heading += turn;
-    p = p.clone().add(new Vector3(Math.sin(heading) * len, -drop, Math.cos(heading) * len));
-    pts.push(p.clone());
-  };
-
+  const steps = [];
+  const step = (turn, dropW, len) => steps.push({ turn, dropW, len });
   const spin = rnd() < 0.5 ? 1 : -1;
-  for (let i = 0; i < 2; i++) step(0, 0.6, 9);                                        // off the tower
-  for (let i = 0; i < 3; i++) step((rnd() - 0.5) * 0.1, 3.0, 10);                     // the plunge
-  for (let i = 0; i < 13; i++) step(spin * (0.42 + (rnd() - 0.5) * 0.06), 1.2, 10);   // big spiral
-  for (let i = 0; i < 12; i++) step(Math.sin(i * 0.85) * 0.42 + (rnd() - 0.5) * 0.12, 0.95, 11);
-  for (let i = 0; i < 3; i++) step((rnd() - 0.5) * 0.12, 2.4, 11);                    // second plunge
-  for (let i = 0; i < 11; i++) step(-spin * (0.44 + (rnd() - 0.5) * 0.06), 1.05, 10); // reverse spiral
-  for (let i = 0; i < 8; i++) step((rnd() - 0.5) * 0.28, 1.0 + Math.sin(i * 1.5) * 0.55, 11); // rollers
-  for (let i = 0; i < 4; i++) step((rnd() - 0.5) * 0.05, 0.5, 12);                    // straighten
+
+  step(0, 0.6, 9); step(0, 0.6, 9);                                                   // off the tower
+  for (let i = 0; i < 4; i++) step((rnd() - 0.5) * 0.22, 3.0, 10);                    // the plunge
+  for (let i = 0; i < 20 + bigSpiral; i++) step(spin * (0.46 + (rnd() - 0.5) * 0.08), 1.2, 10);
+  for (let i = 0; i < 18 + bigWave; i++) step(Math.sin(i * 1.05) * 0.5 + (rnd() - 0.5) * 0.16, 0.95, 11);
+  for (let d = 0; d < plunges; d++) {                                                 // mega drops
+    for (let i = 0; i < 4; i++) step((rnd() - 0.5) * 0.12, 2.6 + d * 0.6, 11);
+    if (d < plunges - 1) {
+      for (let i = 0; i < 6; i++) step((rnd() - 0.5) * 0.5, 0.8, 11);                 // a breather
+    }
+  }
+  for (let i = 0; i < 17 + bigSpiral; i++) step(-spin * (0.5 + (rnd() - 0.5) * 0.08), 1.05, 10);
+  for (let i = 0; i < 12 + bigWave; i++) step((rnd() - 0.5) * 0.4, 1.0 + Math.sin(i * 1.5) * 0.55, 11);
+  for (let i = 0; i < 5; i++) step((rnd() - 0.5) * 0.05, 0.5, 12);                    // straighten
   step(0, -0.55, 11);                                                                 // kicker...
   step(0, -0.75, 11);                                                                 // ...and lip
 
+  const totalLen = steps.reduce((a, st) => a + st.len, 0);
+  const totalW = steps.reduce((a, st) => a + st.dropW, 0);
+  const startY = LIP_Y + AVG_SLOPE * totalLen;
+  const k = (startY - LIP_Y) / totalW;
+
+  let heading = rnd() * TAU;
+  let p = new Vector3(0, startY, 0);
+  const pts = [p.clone()];
+  for (const st of steps) {
+    heading += st.turn;
+    p = p.clone().add(new Vector3(Math.sin(heading) * st.len, -st.dropW * k, Math.cos(heading) * st.len));
+    pts.push(p.clone());
+  }
+
   const curve = new CatmullRomCurve3(pts, false, 'catmullrom', 0.5);
-  curve.arcLengthDivisions = 2200;
-  return { curve, length: curve.getLength() };
+  curve.arcLengthDivisions = Math.max(2200, Math.round(totalLen * 4));
+  return { curve, length: curve.getLength(), startY };
 }
+
+/**
+ * Level mode is endless: each level is a fresh, bigger slide with a faster
+ * rival. Levels are seeded from their number, so a level is always the same.
+ */
+function levelConfig(n) {
+  const t = n - 1;
+  return {
+    level: n,
+    seed: (n * 7919 + 104729) >>> 0,
+    bigSpiral: Math.min(8, Math.floor(t * 0.5)),
+    bigWave: Math.min(16, Math.floor(t * 0.9)),
+    plunges: Math.min(4, 1 + Math.floor(n / 3)),
+    obGap: Math.max(13, 28 - t * 1.5),
+    obJitter: Math.max(9, 32 - t * 1.7),
+    skill: Math.min(1.7, 0.82 + t * 0.055),
+  };
+}
+
+const FREE_CONFIG = { obGap: 26, obJitter: 32, plunges: 1 };
 
 const WORLD_UP = new Vector3(0, 1, 0);
 const newFrame = () => ({ pos: new Vector3(), fwd: new Vector3(), right: new Vector3(), up: new Vector3() });
@@ -461,7 +506,7 @@ let endFrame = null;
 let samples = [];              // cached curve points, for the fly-off landing test
 const SAMPLE_STEP = 1.5;
 const poolCentre = new Vector3();
-const poolHalf = { x: 22, z: 38 };
+const poolHalf = { x: 24, z: 46 };
 let poolWater = null, poolBase = null;
 let coins = [], obstacles = [], jets = [], megaRamp = null;
 const floaties = [];
@@ -580,20 +625,21 @@ function buildRails(course) {
 function buildSupports(course) {
   const f = newFrame();
   const spots = [];
-  const n = Math.round(course.length / 13);
+  const n = Math.round(course.length / 22);
   for (let i = 1; i < n; i++) {
     frameAt(course, (i / n) * course.length, f);
     const h = f.pos.y - TROUGH_R;
     if (h > 3) spots.push({ x: f.pos.x, z: f.pos.z, h });
   }
   const legs = new InstancedMesh(
-    new CylinderGeometry(0.42, 0.62, 1, 8),
+    new CylinderGeometry(0.5, 0.7, 1, 8),
     new MeshStandardMaterial({ color: 0xdfe9ef, roughness: 0.6, metalness: 0.2 }),
     Math.max(1, spots.length)
   );
   const m = new Matrix4();
   spots.forEach((sp, i) => {
-    m.makeScale(1, sp.h, 1);
+    const w = 0.8 + sp.h * 0.006;
+    m.makeScale(w, sp.h, w);
     m.setPosition(sp.x, sp.h / 2, sp.z);
     legs.setMatrixAt(i, m);
   });
@@ -666,7 +712,7 @@ function buildScenery(course, seed) {
 
   // The pool sits straight ahead of the lip of the slide.
   const flat = endFrame.fwd.clone(); flat.y = 0; flat.normalize();
-  poolCentre.copy(endFrame.pos).addScaledVector(flat, 52);
+  poolCentre.copy(endFrame.pos).addScaledVector(flat, 62);
   poolCentre.y = 0;
 
   const pool = new Group();
@@ -772,20 +818,21 @@ function buildScenery(course, seed) {
   // centred on the start, its canopy would hang over the first drop.
   const f0 = frameAt(course, 0, newFrame());
   const back0 = f0.fwd.clone(); back0.y = 0; back0.normalize();
-  tower.position.set(f0.pos.x - back0.x * 5.4, 0, f0.pos.z - back0.z * 5.4);
+  tower.position.set(f0.pos.x - back0.x * 6.5, 0, f0.pos.z - back0.z * 6.5);
   const th = f0.pos.y - TROUGH_R;
-  const col = new Mesh(new CylinderGeometry(2.2, 3.0, th, 12), new MeshStandardMaterial({ color: 0xf2f6f8, roughness: 0.7 }));
+  const tr = 2.2 + th * 0.018;                       // thicker for a taller tower
+  const col = new Mesh(new CylinderGeometry(tr, tr * 1.4, th, 12), new MeshStandardMaterial({ color: 0xf2f6f8, roughness: 0.7 }));
   col.position.y = th / 2; col.castShadow = true;
-  const plat = new Mesh(new CylinderGeometry(5.2, 5.2, 0.5, 16), new MeshStandardMaterial({ color: 0xffd23f, roughness: 0.7 }));
+  const plat = new Mesh(new CylinderGeometry(tr + 2.6, tr + 2.6, 0.5, 16), new MeshStandardMaterial({ color: 0xffd23f, roughness: 0.7 }));
   plat.position.y = th; plat.castShadow = true; plat.receiveShadow = true;
-  const rail = new Mesh(new TorusGeometry(5.1, 0.12, 6, 24), new MeshStandardMaterial({ color: 0xffffff }));
+  const rail = new Mesh(new TorusGeometry(tr + 2.5, 0.14, 6, 24), new MeshStandardMaterial({ color: 0xffffff }));
   rail.rotation.x = Math.PI / 2; rail.position.y = th + 1.2;
-  const roof = new Mesh(new ConeGeometry(5.8, 3, 12), new MeshStandardMaterial({ color: 0xff5f6d, roughness: 0.7, side: DoubleSide }));
+  const roof = new Mesh(new ConeGeometry(tr + 3.2, 3.4, 12), new MeshStandardMaterial({ color: 0xff5f6d, roughness: 0.7, side: DoubleSide }));
   roof.position.y = th + 5.8; roof.castShadow = true;
   tower.add(col, plat, rail, roof);
   for (let i = 0; i < 4; i++) {
     const post = new Mesh(new CylinderGeometry(0.12, 0.12, 4, 6), new MeshStandardMaterial({ color: 0xffffff }));
-    post.position.set(Math.sin((i / 4) * TAU) * 4.4, th + 2.2, Math.cos((i / 4) * TAU) * 4.4);
+    post.position.set(Math.sin((i / 4) * TAU) * (tr + 1.8), th + 2.2, Math.cos((i / 4) * TAU) * (tr + 1.8));
     tower.add(post);
   }
   g.add(tower);
@@ -887,8 +934,9 @@ function makeJetMesh() {
 }
 
 /** Lay coins in weaving arcs, plus floaties to dodge and boost pads to hit. */
-function populate(course, seed) {
+function populate(course, seed, opts = {}) {
   const rnd = mulberry32(seed * 104729 + 7);
+  const obGap = opts.obGap || 26, obJitter = opts.obJitter || 32;
   const g = new Group();
   coins = []; obstacles = []; jets = [];
   const f = newFrame(), v = new Vector3();
@@ -926,7 +974,7 @@ function populate(course, seed) {
     mesh.userData.base = v.clone();
     g.add(mesh);
     obstacles.push({ s, theta, type, mesh, half: type === 'duck' ? 0.42 : 0.52, hidden: 0 });
-    s += 26 + rnd() * 32;
+    s += obGap + rnd() * obJitter;
   }
 
   // The gold launch ramp at the very end, aimed at the pool.
@@ -1248,9 +1296,13 @@ const player = {
   s: 0, v: 0, theta: 0, thetaVel: 0,
   vel: new Vector3(), spin: 0, spinRate: 0, flipAngle: 0,
   hitCooldown: 0, wallTime: 0, topSpeed: 0, coins: 0, combo: 0, comboTimer: 0,
-  bonus: 0, airTime: 0, airFromS: 0, airStart: new Vector3(), inPool: false, distance: 0,
+  bonus: 0, airTime: 0, airFromS: 0, airFromY: 0, airDist: 0, airStart: new Vector3(), inPool: false, distance: 0,
   primed: 0,   // jump pressed near the lip: charges the mega launch
+  time: 0, finishTime: 0,
 };
+
+/** Which mode we are playing: a one-off free ride, or a numbered level race. */
+const run = { kind: 'free', level: 1, config: FREE_CONFIG, won: false };
 
 function refreshRider() {
   if (player.group) { scene.remove(player.group); disposeGroup(player.group); }
@@ -1270,12 +1322,13 @@ const state = {
 const input = { left: false, right: false, tuck: false, jump: false };
 let coinIdx = 0, obIdx = 0, jetIdx = 0;
 
-function generateWorld(seed) {
+function generateWorld(seed, opts = FREE_CONFIG) {
   courseSeed = seed;
+  run.config = opts;
   disposeGroup(world);
   floaties.length = 0;
 
-  course = buildCourse(seed);
+  course = buildCourse(seed, opts);
   endFrame = frameAt(course, course.length, newFrame());
 
   samples = [];
@@ -1288,7 +1341,7 @@ function generateWorld(seed) {
   flowMesh = buildFlow(course);
   world.add(
     buildChute(course), flowMesh, buildRails(course), buildSupports(course),
-    populate(course, seed), buildScenery(course, seed)
+    populate(course, seed, opts), buildScenery(course, seed)
   );
   resetRun();
   placeIdleCamera(0);
@@ -1300,7 +1353,9 @@ function resetRun() {
   player.hitCooldown = 0; player.wallTime = 0; player.topSpeed = 0; player.coins = 0;
   player.combo = 0; player.comboTimer = 0; player.bonus = 0; player.airTime = 0;
   player.inPool = false; player.distance = 0; player.primed = 0;
+  player.time = 0; player.finishTime = 0;
   player.group.visible = true;
+  resetRival();
   coinIdx = obIdx = jetIdx = 0;
   coins.forEach((c) => { c.taken = false; c.mesh.visible = true; });
   jets.forEach((j) => { j.used = false; });
@@ -1328,6 +1383,7 @@ function placeOnSlide(dt) {
 
 const ui = {
   hud: $('hud'), title: $('title'), result: $('result'), shop: $('shop'), gift: $('gift'),
+  levels: $('levels'),
   coinCount: $('coinCount'), scoreCount: $('scoreCount'),
   speedFill: $('speedFill'), progFill: $('progFill'), popups: $('popups'),
   countdown: $('countdown'), flash: $('flash'),
@@ -1353,7 +1409,7 @@ function flash(alpha = 0.7) {
 }
 
 const liveScore = () => player.coins * 100 + Math.round(player.topSpeed * 20) + player.bonus;
-const maxSpeedUI = () => 52 + save.speed * 4;
+const maxSpeedUI = () => 60 + save.speed * 4;
 
 function refreshWallet() {
   $('walletTitle').textContent = String(save.coins);
@@ -1372,6 +1428,11 @@ function startRide() {
   ui.result.classList.add('hidden');
   ui.shop.classList.add('hidden');
   ui.gift.classList.add('hidden');
+  ui.levels.classList.add('hidden');
+  const racing = run.kind === 'level';
+  $('raceChip').classList.toggle('hidden', !racing);
+  $('gapChip').classList.toggle('hidden', !racing);
+  $('rivalMark').style.display = racing ? 'block' : 'none';
   ui.hud.classList.add('on');
   state.mode = 'countdown';
   state.t = 0;
@@ -1386,12 +1447,16 @@ function jumpOff(power) {
   player.vel.copy(pf.fwd).multiplyScalar(player.v);
   swayDir(pf, player.theta, _v2);
   player.vel.addScaledVector(_v2, player.thetaVel * TROUGH_R);
+  player.vel.y = Math.max(player.vel.y, -2);           // don't fight the descent
   chuteNormal(pf, player.theta, _v3);
+  _v3.multiplyScalar(0.45).addScaledVector(WORLD_UP, 0.85).normalize();
   player.vel.addScaledVector(_v3, power);
   state.mode = 'air';
   state.t = 0;
   player.airTime = 0;
   player.airFromS = player.s;
+  player.airFromY = player.group.position.y;
+  player.airDist = 0;
   player.spinRate = 0;
   player.flipAngle = 0;
   Sfx.jump();
@@ -1408,7 +1473,7 @@ function findChuteLanding(p, vel) {
     const d = p.distanceToSquared(samples[i]);
     if (d < bestD) { bestD = d; best = i; }
   }
-  if (best < 0 || bestD > 64) return null;          // more than 8 units away
+  if (best < 0 || bestD > 81) return null;          // more than 9 units away
 
   // refine around the closest sample
   let bs = best * SAMPLE_STEP, bd = bestD;
@@ -1425,7 +1490,7 @@ function findChuteLanding(p, vel) {
   if (radial < 1e-4) return null;
   const theta = Math.atan2(_rel.dot(hf.right), -_rel.dot(hf.up));
   if (Math.abs(theta) > RIM) return null;                    // still above the open top
-  if (radial < RIDE_R - 0.35 || radial > TROUGH_R + 0.7) return null;
+  if (radial < RIDE_R - 0.6 || radial > TROUGH_R + 1.1) return null;
   if (_rel.dot(vel) <= 0) return null;                       // moving away from the surface
   return { s: bs, theta: clamp(theta, -(RIM - 0.15), RIM - 0.15), frame: hf, radial };
 }
@@ -1459,7 +1524,7 @@ function crash() {
   state.shake = 0.8;
   Sfx.stopRush();
   Sfx.crash();
-  popup('SPLAT! Back to the top…', '#ff8a8a');
+  popup(run.kind === 'level' ? 'SPLAT! Restarting the race…' : 'SPLAT! Back to the top…', '#ff8a8a');
   const p = player.group.position;
   for (let i = 0; i < 70; i++) {
     const a = Math.random() * TAU;
@@ -1471,6 +1536,11 @@ function crash() {
 /** The end of the slide: the rider is launched at the pool. */
 function launch() {
   state.mode = 'flight';
+  player.finishTime = player.time;
+  if (run.kind === 'level') {
+    run.won = !rival.finished;
+    popup(run.won ? '🏁 FIRST PLACE!' : '🏁 Second place', run.won ? '#7dffb4' : '#ffffff');
+  }
   player.airStart.copy(player.group.position);
   frameAt(course, course.length, pf);
   const charged = player.primed > 0;
@@ -1581,6 +1651,12 @@ function finishScore(flips) {
   if (!player.inPool) rank = 'OUCH — DRY LANDING';
   $('rankText').textContent = rank;
 
+  const racing = run.kind === 'level';
+  $('raceResult').classList.toggle('hidden', !racing);
+  $('freeButtons').classList.toggle('hidden', racing);
+  $('levelButtons').classList.toggle('hidden', !racing);
+  if (racing) gradeLevel();
+
   // Coins picked up on the slide go into the wallet.
   save.coins += player.coins;
   if (total > save.best) save.best = total;
@@ -1629,11 +1705,11 @@ function updateRide(dt) {
   // At the rim you either fly out (if you're really moving) or scrub along it.
   if (Math.abs(player.theta) > RIM - 0.1) {
     const outward = Math.sign(player.theta) === Math.sign(player.thetaVel);
-    const pushingOut = (player.theta > 0 && input.right) || (player.theta < 0 && input.left);
-    if (outward && pushingOut && Math.abs(player.thetaVel) > 3.2) {
+    if (outward && Math.abs(player.thetaVel) > 2.0) {
       player.theta = Math.sign(player.theta) * (RIM - 0.1);
-      jumpOff(2.5);
+      jumpOff(6);
       popup('OVER THE RAIL!', '#ffd766');
+      Sfx.tone(700, 0.25, 'square', 0.12, 300);
       return;
     }
     player.theta = Math.sign(player.theta) * (RIM - 0.1);
@@ -1665,18 +1741,19 @@ function updateRide(dt) {
   player.primed = Math.max(0, player.primed - dt);
   if (input.jump) {
     input.jump = false;
-    if (player.s > course.length - 30) {
-      player.primed = 1.2;
+    if (player.s > course.length - 45) {
+      player.primed = 2.2;
       Sfx.jump();
       popup('CHARGED!', '#ffe066');
     } else {
-      jumpOff(JUMP_V);
+      jumpOff(JUMP_V + (input.tuck ? JUMP_TUCK : 0));
       return;
     }
   }
 
   // ---- advance
   player.s += player.v * dt;
+  player.time += dt;
   player.hitCooldown = Math.max(0, player.hitCooldown - dt);
   player.comboTimer = Math.max(0, player.comboTimer - dt);
   if (player.comboTimer === 0) player.combo = 0;
@@ -1774,16 +1851,35 @@ function collect() {
 
 /** Airborne after a jump: either land back in the chute, or hit the ground. */
 function updateAir(dt) {
+  const p0 = player.group.position;
   let steer = 0;
   if (input.left) steer -= 1;
   if (input.right) steer += 1;
   _v1.set(-player.vel.z, 0, player.vel.x);
   if (_v1.lengthSq() > 1e-6) _v1.normalize();
-  player.vel.addScaledVector(_v1, steer * 7 * dt);
+  player.vel.addScaledVector(_v1, steer * 10 * dt);
 
-  player.vel.y -= GRAV * dt;
+  // Bend the flight back towards the flume ahead. Without this a big jump over
+  // a spiral always sails off the outside of the curve.
+  _v2.set(player.vel.x, 0, player.vel.z);
+  const hSpeed = _v2.length();
+  if (hSpeed > 0.5) {
+    _v2.divideScalar(hSpeed);                                  // heading
+    player.airDist += hSpeed * dt;
+    const guideS = clamp(player.airFromS + player.airDist + 7, 0, course.length);
+    frameAt(course, guideS, tf);
+    _v3.copy(tf.pos).addScaledVector(tf.up, TROUGH_R).sub(p0);
+    _v3.y = 0;
+    if (_v3.lengthSq() > 0.01) {
+      _v3.normalize().addScaledVector(_v2, -_v3.dot(_v2));      // steer only, no free speed
+      player.vel.addScaledVector(_v3, AIR_ASSIST * dt);
+    }
+  }
+
+  player.vel.y -= GRAV * AIR_G * dt;
   player.group.position.addScaledVector(player.vel, dt);
   player.airTime += dt;
+  player.time += dt;
 
   player.spinRate = damp(player.spinRate, input.tuck ? 8 : 2.4, 3, dt);
   player.flipAngle += player.spinRate * dt;
@@ -1810,7 +1906,7 @@ function updateAir(dt) {
     const hit = findChuteLanding(p, player.vel);
     if (hit) { landOnSlide(hit); return; }
   }
-  if (p.y <= GROUND_Y) crash();
+  if (p.y <= GROUND_Y || p.y < player.airFromY - 14) crash();
 }
 
 /** The final jump off the lip, aimed at the pool. */
@@ -1846,8 +1942,10 @@ function updateFlight(dt) {
 
 function placeIdleCamera(t) {
   const a = t * 0.09;
-  const centre = _v1.copy(poolCentre).lerp(_v2.set(0, 30, 0), 0.45);
-  state.camPos.set(centre.x + Math.sin(a) * 145, 54 + Math.sin(a * 0.7) * 12, centre.z + Math.cos(a) * 145);
+  const h = course ? course.startY : 90;
+  const centre = _v1.copy(poolCentre).lerp(_v2.set(0, h * 0.45, 0), 0.45);
+  const r = 120 + h * 0.9;
+  state.camPos.set(centre.x + Math.sin(a) * r, h * 0.72 + Math.sin(a * 0.7) * 12, centre.z + Math.cos(a) * r);
   state.camLook.copy(centre);
   camera.position.copy(state.camPos);
   camera.up.set(0, 1, 0);
@@ -2033,6 +2131,25 @@ function animate() {
     ui.progFill.style.width = `${clamp((player.s / course.length) * 100, 0, 100)}%`;
   }
 
+  if (state.mode === 'ride' || state.mode === 'air' || state.mode === 'flight'
+      || state.mode === 'splash' || state.mode === 'result') {
+    updateRival(dt);
+  }
+  if (run.kind === 'level' && ui.hud.classList.contains('on')) {
+    $('raceLevel').textContent = String(run.level);
+    $('raceTime').textContent = player.time.toFixed(1);
+    $('rivalMark').style.left = `${clamp((rival.s / course.length) * 100, 0, 100)}%`;
+    const gapEl = $('gapChip');
+    const gap = player.s - rival.s;
+    if (rival.finished && player.finishTime === 0) {
+      gapEl.textContent = '👹 RIVAL FINISHED';
+      gapEl.className = 'behind';
+    } else {
+      gapEl.textContent = `${gap >= 0 ? '🏁 AHEAD' : '👹 BEHIND'} ${Math.abs(Math.round(gap))}m`;
+      gapEl.className = gap >= 0 ? 'ahead' : 'behind';
+    }
+  }
+
   spray.update(dt);
   splash.update(dt);
   animatePool(raw, elapsed);
@@ -2044,6 +2161,180 @@ function animate() {
   updateCamera(dt);
   sky.position.copy(camera.position);
   renderer.render(scene, camera);
+}
+
+
+/* ----------------------------------------------------------------- rival -- */
+
+/**
+ * The rival slider you race in level mode. It runs a simplified version of the
+ * player's physics — same gravity and drag, no obstacles, no steering input —
+ * and banks into the turns by sitting at the angle where gravity and the
+ * centrifugal push cancel out. `skill` scales how fast it goes.
+ */
+const rival = {
+  group: null, s: 0, v: 0, theta: 0, time: 0, finishTime: 0,
+  active: false, finished: false, flying: false, vel: new Vector3(),
+};
+const RIVAL_LANE = 0.85;          // sits to one side so you ride abreast, not on top of each other
+const rf = newFrame(), rf2 = newFrame();
+
+function buildRivalMesh() {
+  return buildRider(
+    { id: 'rival', name: 'Rival', suit: 0x7b3ff2, hair: 0x1d2733, price: 0 },
+    { id: 'rivalRing', name: 'Rival Ring', colour: 0xff3b3b, price: 0 }
+  );
+}
+
+function resetRival() {
+  if (!rival.group) { rival.group = buildRivalMesh(); scene.add(rival.group); }
+  rival.s = 1.5; rival.v = 4; rival.theta = 0; rival.time = 0; rival.finishTime = 0;
+  rival.finished = false; rival.flying = false; rival.vel.set(0, 0, 0);
+  rival.active = run.kind === 'level';
+  run.won = false;
+  rival.group.visible = rival.active;
+  if (rival.active) placeRival();
+}
+
+function placeRival() {
+  frameAt(course, rival.s, rf);
+  chutePoint(rf, rival.theta, RIDE_R, _v1);
+  rival.group.position.copy(_v1);
+  chuteNormal(rf, rival.theta, _v2);
+  _v3.crossVectors(_v2, rf.fwd).normalize().negate();
+  _m.makeBasis(_v3, _v2, rf.fwd);
+  rival.group.quaternion.setFromRotationMatrix(_m);
+}
+
+function updateRival(dt) {
+  if (!rival.active || !rival.group.visible) return;
+
+  if (rival.flying) {                                  // its own jump into the pool
+    rival.vel.y -= GRAV * dt;
+    rival.group.position.addScaledVector(rival.vel, dt);
+    rival.group.rotation.x += 4 * dt;
+    if (rival.group.position.y <= WATER_Y + 0.6) {
+      for (let i = 0; i < 90; i++) {
+        const a = Math.random() * TAU, r = Math.random();
+        _v3.set(Math.cos(a) * r * 6, 5 + Math.random() * 12, Math.sin(a) * r * 6);
+        _v4.set(rival.group.position.x + Math.cos(a) * r * 2, WATER_Y + 0.9, rival.group.position.z + Math.sin(a) * r * 2);
+        splash.emit(_v4, _v3, 0.6 + Math.random() * 0.6, SPLASH_COL);
+      }
+      poolImpulse(rival.group.position, 0.6);
+      Sfx.splash(0.5);
+      rival.group.visible = false;
+      rival.flying = false;
+    }
+    return;
+  }
+
+  if (rival.finished) return;
+
+  frameAt(course, rival.s, rf);
+  const slope = -rf.fwd.y;
+  const drag = DRAG / rival.skill;
+  rival.v = Math.max(3, rival.v + (GRAV * slope + PUSH * rival.skill - drag * rival.v * rival.v - RUB) * dt);
+  rival.s += rival.v * dt;
+  rival.time += dt;
+
+  // bank into the turn: tan(theta) = sideways push / gravity
+  frameAt(course, Math.min(rival.s + 1.2, course.length), rf2);
+  _v2.copy(rf2.fwd).sub(rf.fwd).divideScalar(1.2);
+  const aLat = -rival.v * rival.v * _v2.dot(rf.right);
+  const bank = Math.atan2(aLat, GRAV) + RIVAL_LANE + Math.sin(rival.s * 0.06) * 0.12;
+  rival.theta = damp(rival.theta, clamp(bank, -(RIM - 0.3), RIM - 0.3), 3.5, dt);
+
+  if (rival.s >= course.length) {
+    rival.s = course.length;
+    rival.finished = true;
+    rival.finishTime = rival.time;
+    frameAt(course, course.length, rf);
+    rival.vel.copy(rf.fwd).multiplyScalar(rival.v);
+    rival.vel.y += 6;
+    rival.flying = true;
+    if (state.mode === 'ride' || state.mode === 'air') {
+      popup('👹 Rival finished!', '#ff9f9f');
+      Sfx.tone(300, 0.3, 'square', 0.12, 200);
+    }
+    return;
+  }
+  placeRival();
+
+  const p = rival.group.position;
+  for (let i = 0; i < 2; i++) {
+    _v3.copy(rf.fwd).multiplyScalar(-rival.v * 0.2)
+      .add(_v2.set((Math.random() - 0.5) * 3, 1 + Math.random() * 2.5, (Math.random() - 0.5) * 3));
+    spray.emit(p, _v3, 0.28, SPRAY_COL);
+  }
+}
+
+/* ---------------------------------------------------------------- levels -- */
+
+const starsFor = (n) => (save.stars && save.stars[n]) || 0;
+
+function startLevel(n) {
+  run.kind = 'level';
+  run.level = n;
+  const cfg = levelConfig(n);
+  rival.skill = cfg.skill;
+  generateWorld(cfg.seed, cfg);
+  ui.levels.classList.add('hidden');
+  startRide();
+}
+
+function renderLevels() {
+  const grid = $('levelGrid');
+  grid.innerHTML = '';
+  const unlocked = save.level || 1;
+  $('bestLevel').textContent = String(unlocked);
+  const first = Math.max(1, unlocked - 17);
+  for (let n = first; n <= unlocked + 2; n++) {
+    const tile = document.createElement('div');
+    const st = starsFor(n);
+    const locked = n > unlocked;
+    tile.className = `lvl ${locked ? 'locked' : n === unlocked ? 'next' : 'done'}`;
+    tile.innerHTML = `<div class="n">${locked ? '🔒' : n}</div><div class="st">${'⭐'.repeat(st)}</div>`;
+    if (!locked) tile.addEventListener('click', () => startLevel(n));
+    grid.appendChild(tile);
+  }
+}
+
+function openLevels() {
+  Sfx.init(); Sfx.resume();
+  ui.title.classList.add('hidden');
+  ui.result.classList.add('hidden');
+  ui.levels.classList.remove('hidden');
+  renderLevels();
+}
+
+function closeLevels() {
+  ui.levels.classList.add('hidden');
+  ui.title.classList.remove('hidden');
+  state.mode = 'title';
+}
+
+/** Scores the level once the run is over, and unlocks the next one. */
+function gradeLevel() {
+  const beatRival = !!run.won;
+  const gotCoins = coins.length ? player.coins / coins.length >= 0.7 : true;
+  let stars = 0;
+  if (beatRival) stars++;
+  if (player.inPool) stars++;
+  if (gotCoins) stars++;
+
+  $('verdict').textContent = beatRival ? `LEVEL ${run.level} COMPLETE!` : 'THE RIVAL BEAT YOU';
+  $('verdict').className = `verdict ${beatRival ? 'win' : 'lose'}`;
+  $('stars').textContent = '⭐'.repeat(stars) + '☆'.repeat(3 - stars);
+  $('rYourTime').textContent = `${player.finishTime.toFixed(1)}s`;
+  $('rRivalTime').textContent = rival.finishTime ? `${rival.finishTime.toFixed(1)}s` : 'still sliding!';
+
+  save.stars = save.stars || {};
+  if (stars > starsFor(run.level)) save.stars[run.level] = stars;
+  if (beatRival && run.level >= (save.level || 1)) save.level = run.level + 1;
+  writeSave();
+
+  $('nextLevelBtn').classList.toggle('hidden', !beatRival);
+  return beatRival;
 }
 
 /* ----------------------------------------------------------------- shop -- */
@@ -2256,7 +2547,9 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space') input.tuck = true;
   if (e.code === 'ArrowUp' || e.code === 'KeyW') input.jump = true;
   if (e.code === 'KeyM') popup(Sfx.toggleMute() ? '🔇 Muted' : '🔊 Sound on');
-  if ((e.code === 'Enter' || e.code === 'KeyR') && (state.mode === 'title' || state.mode === 'result')) startRide();
+  if ((e.code === 'Enter' || e.code === 'KeyR') && (state.mode === 'title' || state.mode === 'result')) {
+    if (run.kind === 'level') startLevel(run.level); else startFreeRide(false);
+  }
 });
 addEventListener('keyup', (e) => {
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = false;
@@ -2301,18 +2594,34 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
-$('playBtn').addEventListener('click', startRide);
-$('againBtn').addEventListener('click', startRide);
+/** Free ride always gets its own random slide, even coming back from a level. */
+function startFreeRide(fresh) {
+  if (fresh || run.kind !== 'free') {
+    run.kind = 'free';
+    generateWorld((Math.random() * 1e9) | 0, FREE_CONFIG);
+  }
+  startRide();
+}
+
+$('playBtn').addEventListener('click', () => startFreeRide(false));
+$('againBtn').addEventListener('click', () => startFreeRide(false));
+$('levelsBtn').addEventListener('click', openLevels);
+$('levelsBack').addEventListener('click', closeLevels);
+$('levelsBackBtn').addEventListener('click', openLevels);
+$('retryLevelBtn').addEventListener('click', () => startLevel(run.level));
+$('nextLevelBtn').addEventListener('click', () => startLevel(run.level + 1));
 $('shopBtn').addEventListener('click', openShop);
 $('shopBtn2').addEventListener('click', openShop);
 $('shopCloseBtn').addEventListener('click', closeShop);
 $('newSlideBtn').addEventListener('click', () => {
   Sfx.init(); Sfx.resume();
-  generateWorld((Math.random() * 1e9) | 0);
+  run.kind = 'free';
+  generateWorld((Math.random() * 1e9) | 0, FREE_CONFIG);
   popup('🎲 New slide!', '#9beeff');
 });
 $('newSlideBtn2').addEventListener('click', () => {
-  generateWorld((Math.random() * 1e9) | 0);
+  run.kind = 'free';
+  generateWorld((Math.random() * 1e9) | 0, FREE_CONFIG);
   ui.result.classList.add('hidden');
   ui.title.classList.remove('hidden');
   state.mode = 'title';
@@ -2320,7 +2629,7 @@ $('newSlideBtn2').addEventListener('click', () => {
 
 /* ------------------------------------------------------------------ go! -- */
 
-generateWorld(20240808);
+generateWorld(20240808, FREE_CONFIG);
 refreshWallet();
 refreshGiftButton();
 renderShop();
@@ -2330,5 +2639,6 @@ animate();
 window.__dbg = {
   state, player, input, save, camera, scene,
   get course() { return course; },
+  rival, run, startLevel, levelConfig,
   skipTo(s) { player.s = clamp(s, 0, course.length - 1); },
 };
