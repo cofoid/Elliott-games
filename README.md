@@ -25,7 +25,11 @@ that one file.
 
 Levels never run out. Each one is a brand new slide — longer, taller and twistier
 than the last — and a rival slider races you down it. First to the end of the
-flume wins. Beat the rival to unlock the next level.
+flume wins.
+
+**To move on, just finish the level in the pool.** Beating the rival is what
+earns you the extra star, not what unlocks the next slide. Only missing the pool
+completely means you have to run it again.
 
 Three stars per level:
 
@@ -34,8 +38,10 @@ Three stars per level:
 - ⭐ collect 70% of the coins
 
 The slides curve hard, so the sideways push in the spirals will throw you at the
-rail if you don't manage your line. Go over it and you're flying — steer back
-into the chute or you hit the ground and the level restarts.
+rail if you don't manage your line — but going over the rail is usually
+recoverable. Let go of the steering and your flight curves back towards the
+flume so you drop into the chute further down. Fight it, or take a big jump at a
+bad moment, and you'll hit the ground and start the level over.
 
 ## How to play
 
@@ -51,7 +57,9 @@ into the chute or you hit the ground and the level restarts.
   **ground**, the run starts over from the top, so pick your moment. Jump out of
   a tuck for extra height, and steer in mid-air to line up your landing.
 - **Going over the rail** happens easily on the tight turns. That counts as
-  flying too, so get back over the chute before you run out of air.
+  flying too — hands off the steering and you'll usually drop back into the
+  chute further down the slide, which pays an air bonus. Steer away from the
+  flume and you'll miss it, and hitting the ground restarts the run.
 - **The gold ramp at the end** launches you at the pool. Press **JUMP** as you
   hit it for a **PERFECT LAUNCH** — much more height, much more distance, +300.
 - Land in the pool for a full score. Miss it and you only keep 40%. Hit the

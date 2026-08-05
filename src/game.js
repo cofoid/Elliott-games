@@ -57,7 +57,7 @@ const JUMP_V = 20;          // launch speed when you hop out of the chute
 const JUMP_TUCK = 4.5;      // extra height for jumping out of a tuck
 const GROUND_Y = 0.9;       // below this while airborne counts as a crash
 const AIR_G = 1.5;          // jumps arc faster than true free-fall — snappier, easier to land
-const AIR_ASSIST = 15;      // how hard a jump curves back towards the flume
+const AIR_ASSIST = 38;      // how hard a flight curves back towards the flume
 const WATER_Y = 0;          // pool surface height
 
 /* ---------------------------------------------------------- save / shop -- */
@@ -444,7 +444,7 @@ function levelConfig(n) {
     plunges: Math.min(4, 1 + Math.floor(n / 3)),
     obGap: Math.max(13, 28 - t * 1.5),
     obJitter: Math.max(9, 32 - t * 1.7),
-    skill: Math.min(1.7, 0.82 + t * 0.055),
+    skill: Math.min(1.3, 0.72 + t * 0.035),
   };
 }
 
@@ -1296,7 +1296,7 @@ const player = {
   s: 0, v: 0, theta: 0, thetaVel: 0,
   vel: new Vector3(), spin: 0, spinRate: 0, flipAngle: 0,
   hitCooldown: 0, wallTime: 0, topSpeed: 0, coins: 0, combo: 0, comboTimer: 0,
-  bonus: 0, airTime: 0, airFromS: 0, airFromY: 0, airDist: 0, airStart: new Vector3(), inPool: false, distance: 0,
+  bonus: 0, airTime: 0, airFromS: 0, airFromY: 0, airDist: 0, guideY: 0, airStart: new Vector3(), inPool: false, distance: 0,
   primed: 0,   // jump pressed near the lip: charges the mega launch
   time: 0, finishTime: 0,
 };
@@ -1440,13 +1440,13 @@ function startRide() {
 }
 
 /** Hop out of the chute — either on purpose, or thrown over the rim. */
-function jumpOff(power) {
+function jumpOff(power, lateralScale = 1) {
   frameAt(course, player.s, pf);
   chutePoint(pf, player.theta, RIDE_R, _v1);
   player.group.position.copy(_v1);
   player.vel.copy(pf.fwd).multiplyScalar(player.v);
   swayDir(pf, player.theta, _v2);
-  player.vel.addScaledVector(_v2, player.thetaVel * TROUGH_R);
+  player.vel.addScaledVector(_v2, player.thetaVel * TROUGH_R * lateralScale);
   player.vel.y = Math.max(player.vel.y, -2);           // don't fight the descent
   chuteNormal(pf, player.theta, _v3);
   _v3.multiplyScalar(0.45).addScaledVector(WORLD_UP, 0.85).normalize();
@@ -1456,6 +1456,7 @@ function jumpOff(power) {
   player.airTime = 0;
   player.airFromS = player.s;
   player.airFromY = player.group.position.y;
+  player.guideY = player.group.position.y;
   player.airDist = 0;
   player.spinRate = 0;
   player.flipAngle = 0;
@@ -1491,6 +1492,7 @@ function findChuteLanding(p, vel) {
   const theta = Math.atan2(_rel.dot(hf.right), -_rel.dot(hf.up));
   if (Math.abs(theta) > RIM) return null;                    // still above the open top
   if (radial < RIDE_R - 0.6 || radial > TROUGH_R + 1.1) return null;
+  if (p.y < hf.pos.y - 0.4) return null;                     // passing underneath the flume
   if (_rel.dot(vel) <= 0) return null;                       // moving away from the surface
   return { s: bs, theta: clamp(theta, -(RIM - 0.15), RIM - 0.15), frame: hf, radial };
 }
@@ -1707,8 +1709,8 @@ function updateRide(dt) {
     const outward = Math.sign(player.theta) === Math.sign(player.thetaVel);
     if (outward && Math.abs(player.thetaVel) > 2.0) {
       player.theta = Math.sign(player.theta) * (RIM - 0.1);
-      jumpOff(6);
-      popup('OVER THE RAIL!', '#ffd766');
+      jumpOff(4.5, 0.55);
+      popup('OVER THE RAIL — get back on!', '#ffd766');
       Sfx.tone(700, 0.25, 'square', 0.12, 300);
       return;
     }
@@ -1857,7 +1859,7 @@ function updateAir(dt) {
   if (input.right) steer += 1;
   _v1.set(-player.vel.z, 0, player.vel.x);
   if (_v1.lengthSq() > 1e-6) _v1.normalize();
-  player.vel.addScaledVector(_v1, steer * 10 * dt);
+  player.vel.addScaledVector(_v1, steer * 16 * dt);
 
   // Bend the flight back towards the flume ahead. Without this a big jump over
   // a spiral always sails off the outside of the curve.
@@ -1868,18 +1870,19 @@ function updateAir(dt) {
     player.airDist += hSpeed * dt;
     const guideS = clamp(player.airFromS + player.airDist + 7, 0, course.length);
     frameAt(course, guideS, tf);
+    player.guideY = tf.pos.y;
     _v3.copy(tf.pos).addScaledVector(tf.up, TROUGH_R).sub(p0);
     _v3.y = 0;
     if (_v3.lengthSq() > 0.01) {
       _v3.normalize().addScaledVector(_v2, -_v3.dot(_v2));      // steer only, no free speed
-      player.vel.addScaledVector(_v3, AIR_ASSIST * dt);
+      // Help you back onto the flume — unless you are deliberately steering the
+      // other way, in which case get out of the way and let them miss it.
+      const fighting = steer !== 0 && _v1.dot(_v3) * steer < 0;
+      player.vel.addScaledVector(_v3, AIR_ASSIST * (fighting ? 0.18 : 1) * dt);
     }
   }
 
   player.vel.y -= GRAV * AIR_G * dt;
-  player.group.position.addScaledVector(player.vel, dt);
-  player.airTime += dt;
-  player.time += dt;
 
   player.spinRate = damp(player.spinRate, input.tuck ? 8 : 2.4, 3, dt);
   player.flipAngle += player.spinRate * dt;
@@ -1889,24 +1892,31 @@ function updateAir(dt) {
   player.group.quaternion.copy(_q).multiply(_q2);
   player.group.userData.body.rotation.x = input.tuck ? 1.1 : 0.2;
 
-  const p = player.group.position;
   for (let i = 0; i < 2; i++) {
     _v3.set((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3);
-    spray.emit(p, _v3, 0.3, SPRAY_COL);
+    spray.emit(p0, _v3, 0.3, SPRAY_COL);
   }
 
-  // Past the end of the slide? Then this is the run-ending jump into the pool.
-  if (_v4.copy(p).sub(endFrame.pos).dot(endFrame.fwd) > 0) {
-    state.mode = 'flight';
-    player.airStart.copy(p);
-    return;
-  }
+  const steps = clamp(Math.ceil((player.vel.length() * dt) / 0.5), 1, 10);
+  const h = dt / steps;
+  for (let i = 0; i < steps; i++) {
+    p0.addScaledVector(player.vel, h);
+    player.airTime += h;
+    player.time += h;
 
-  if (player.airTime > 0.12) {
-    const hit = findChuteLanding(p, player.vel);
-    if (hit) { landOnSlide(hit); return; }
+    // Past the end of the slide? Then this is the run-ending jump into the pool.
+    if (_v4.copy(p0).sub(endFrame.pos).dot(endFrame.fwd) > 0) {
+      state.mode = 'flight';
+      player.airStart.copy(p0);
+      return;
+    }
+    if (player.airTime > 0.12) {
+      const hit = findChuteLanding(p0, player.vel);
+      if (hit) { landOnSlide(hit); return; }
+    }
+    // Missed it once you are well below the stretch of flume you were aiming at.
+    if (p0.y <= GROUND_Y || p0.y < player.guideY - 13) { crash(); return; }
   }
-  if (p.y <= GROUND_Y || p.y < player.airFromY - 14) crash();
 }
 
 /** The final jump off the lip, aimed at the pool. */
@@ -2322,19 +2332,22 @@ function gradeLevel() {
   if (player.inPool) stars++;
   if (gotCoins) stars++;
 
-  $('verdict').textContent = beatRival ? `LEVEL ${run.level} COMPLETE!` : 'THE RIVAL BEAT YOU';
-  $('verdict').className = `verdict ${beatRival ? 'win' : 'lose'}`;
+  const passed = beatRival || player.inPool;      // finishing is enough to move on
+  $('verdict').textContent = beatRival
+    ? `LEVEL ${run.level} COMPLETE!`
+    : passed ? `LEVEL ${run.level} DONE — rival won the race` : 'MISSED THE POOL — TRY AGAIN';
+  $('verdict').className = `verdict ${passed ? 'win' : 'lose'}`;
   $('stars').textContent = '⭐'.repeat(stars) + '☆'.repeat(3 - stars);
   $('rYourTime').textContent = `${player.finishTime.toFixed(1)}s`;
   $('rRivalTime').textContent = rival.finishTime ? `${rival.finishTime.toFixed(1)}s` : 'still sliding!';
 
   save.stars = save.stars || {};
   if (stars > starsFor(run.level)) save.stars[run.level] = stars;
-  if (beatRival && run.level >= (save.level || 1)) save.level = run.level + 1;
+  if (passed && run.level >= (save.level || 1)) save.level = run.level + 1;
   writeSave();
 
-  $('nextLevelBtn').classList.toggle('hidden', !beatRival);
-  return beatRival;
+  $('nextLevelBtn').classList.toggle('hidden', !passed);
+  return passed;
 }
 
 /* ----------------------------------------------------------------- shop -- */
