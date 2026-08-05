@@ -1,8 +1,11 @@
 # 🌊 Super Splash Slide
 
-A 3D water slide game. Ride a giant twisting flume down from the tower, grab
-coins, dodge the floaties, jump the rails for big air — then launch off the gold
-ramp at the end and make the biggest splash you can in the pool.
+A 3D water slide game. Ride a giant twisting flume down from a very tall tower,
+grab coins, dodge the floaties, jump the rails for big air — then launch off the
+gold ramp at the end and make the biggest splash you can in the pool.
+
+Two ways to play: **Free Ride** for a random slide and a high score, or
+**Levels** to race a rival slider down endlessly bigger courses.
 
 **To play: open `index.html`.** Double-click it, or drag it into a browser. No
 installing, no internet needed — everything, including the 3D engine, is inside
@@ -18,6 +21,22 @@ that one file.
 | Start / ride again | `Enter` or `R` | the buttons |
 | Mute | `M` | — |
 
+## Level mode 🏁
+
+Levels never run out. Each one is a brand new slide — longer, taller and twistier
+than the last — and a rival slider races you down it. First to the end of the
+flume wins. Beat the rival to unlock the next level.
+
+Three stars per level:
+
+- ⭐ beat the rival
+- ⭐ land in the pool
+- ⭐ collect 70% of the coins
+
+The slides curve hard, so the sideways push in the spirals will throw you at the
+rail if you don't manage your line. Go over it and you're flying — steer back
+into the chute or you hit the ground and the level restarts.
+
 ## How to play
 
 - **Coins** are laid out in weaving lines — steer along them. Five in a row is a
@@ -27,9 +46,12 @@ that one file.
 - **Blue boost pads** in the middle of the chute give you a little push. Ride
   low through the middle to catch them.
 - **Ride high on the wall** in the spirals to score a wall-ride bonus.
-- **Jump** to fly out of the chute. Land back in it and you get an air bonus
+- **Jump** to fly high out of the chute. Land back in it and you get an air bonus
   (and a shortcut if you skipped a chunk of the slide) — but if you touch the
-  **ground**, the run starts over from the top, so pick your moment.
+  **ground**, the run starts over from the top, so pick your moment. Jump out of
+  a tuck for extra height, and steer in mid-air to line up your landing.
+- **Going over the rail** happens easily on the tight turns. That counts as
+  flying too, so get back over the chute before you run out of air.
 - **The gold ramp at the end** launches you at the pool. Press **JUMP** as you
   hit it for a **PERFECT LAUNCH** — much more height, much more distance, +300.
 - Land in the pool for a full score. Miss it and you only keep 40%. Hit the
