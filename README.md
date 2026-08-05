@@ -38,10 +38,11 @@ Three stars per level:
 - ⭐ collect 70% of the coins
 
 The slides curve hard, so the sideways push in the spirals will throw you at the
-rail if you don't manage your line — but going over the rail is usually
-recoverable. Let go of the steering and your flight curves back towards the
-flume so you drop into the chute further down. Fight it, or take a big jump at a
-bad moment, and you'll hit the ground and start the level over.
+rail if you don't manage your line — but going over the rail is recoverable.
+While you're in the air your flight turns to follow the flume below, so if you
+let go of the steering you'll drop back into the chute further down and collect
+an air bonus. Steering nudges that aim; steering hard against it for the whole
+flight is how you miss, and hitting the ground starts the level over.
 
 ## How to play
 

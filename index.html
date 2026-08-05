@@ -427,7 +427,8 @@ const JUMP_V = 20;          // launch speed when you hop out of the chute
 const JUMP_TUCK = 4.5;      // extra height for jumping out of a tuck
 const GROUND_Y = 0.9;       // below this while airborne counts as a crash
 const AIR_G = 1.5;          // jumps arc faster than true free-fall — snappier, easier to land
-const AIR_ASSIST = 38;      // how hard a flight curves back towards the flume
+const AIR_HOME = 2.8;       // rad/s the flight turns to track the flume below
+const AIR_TURN = 1.4;       // rad/s you can turn the flight yourself
 const WATER_Y = 0;          // pool surface height
 
 /* ---------------------------------------------------------- save / shop -- */
@@ -2227,29 +2228,30 @@ function updateAir(dt) {
   let steer = 0;
   if (input.left) steer -= 1;
   if (input.right) steer += 1;
-  _v1.set(-player.vel.z, 0, player.vel.x);
-  if (_v1.lengthSq() > 1e-6) _v1.normalize();
-  player.vel.addScaledVector(_v1, steer * 16 * dt);
 
-  // Bend the flight back towards the flume ahead. Without this a big jump over
-  // a spiral always sails off the outside of the curve.
-  _v2.set(player.vel.x, 0, player.vel.z);
-  const hSpeed = _v2.length();
+  // Turn the flight to track the flume ahead. A sideways nudge cannot do this:
+  // a big jump hangs for ~2s, and a tight spiral turns most of a half-circle in
+  // that time, so the heading itself has to come round. Your own steering turns
+  // it too, which is how you aim the landing — or miss it on purpose.
+  const hSpeed = Math.hypot(player.vel.x, player.vel.z);
   if (hSpeed > 0.5) {
-    _v2.divideScalar(hSpeed);                                  // heading
     player.airDist += hSpeed * dt;
     const guideS = clamp(player.airFromS + player.airDist + 7, 0, course.length);
     frameAt(course, guideS, tf);
     player.guideY = tf.pos.y;
     _v3.copy(tf.pos).addScaledVector(tf.up, TROUGH_R).sub(p0);
-    _v3.y = 0;
-    if (_v3.lengthSq() > 0.01) {
-      _v3.normalize().addScaledVector(_v2, -_v3.dot(_v2));      // steer only, no free speed
-      // Help you back onto the flume — unless you are deliberately steering the
-      // other way, in which case get out of the way and let them miss it.
-      const fighting = steer !== 0 && _v1.dot(_v3) * steer < 0;
-      player.vel.addScaledVector(_v3, AIR_ASSIST * (fighting ? 0.18 : 1) * dt);
+    const tLen = Math.hypot(_v3.x, _v3.z);
+    let turn = steer * AIR_TURN * dt;
+    if (tLen > 0.5) {
+      const hx = player.vel.x / hSpeed, hz = player.vel.z / hSpeed;
+      const tx = _v3.x / tLen, tz = _v3.z / tLen;
+      const off = Math.atan2(hx * tz - hz * tx, hx * tx + hz * tz);
+      turn += clamp(off, -AIR_HOME * dt, AIR_HOME * dt);
     }
+    const c = Math.cos(turn), sn = Math.sin(turn);
+    const vx = player.vel.x, vz = player.vel.z;
+    player.vel.x = vx * c - vz * sn;
+    player.vel.z = vx * sn + vz * c;
   }
 
   player.vel.y -= GRAV * AIR_G * dt;
